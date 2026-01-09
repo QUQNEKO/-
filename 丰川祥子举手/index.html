@@ -1,0 +1,471 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>丰川祥子举手</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            background-color: #f0f0f0;
+            overflow: hidden;
+        }
+        #container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+        }
+        #hint {
+            position: fixed;
+            top: 20px;
+            font-size: 24px;
+            color: #333;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px 20px;
+            border-radius: 8px;
+        }
+        #instruction {
+            position: fixed;
+            bottom: 20px;
+            font-size: 14px;
+            color: #666;
+            z-index: 100;
+            background: rgba(255, 255, 255, 0.8);
+            padding: 10px 20px;
+            border-radius: 8px;
+        }
+        .ball {
+            position: absolute;
+            width: 300px; /* 变小到以前的一半 */
+            height: 300px; /* 变小到以前的一半 */
+            background-image: url('head.png');
+            background-size: cover;
+            background-position: center;
+            border-radius: 50%;
+            left: 50%;
+            top: 50%;
+            transform: translate(-50%, -50%);
+            cursor: grab;
+            transition: all 0.05s ease;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            overflow: hidden;
+        }
+        .ball:active {
+            cursor: grabbing;
+        }
+        .mouth {
+            position: absolute;
+            width: 60px;
+            height: 30px;
+            background-image: url('mouth2.png');
+            background-size: cover;
+            background-position: center;
+            border-radius: 50%;
+            transition: all 0.05s ease;
+            opacity: 0;
+            left: 45%;
+            top: 50%;
+            transform: translate(-50%, 0);
+            margin-top: 90px;
+        }
+        .arm {
+            position: absolute;
+            width: 80px; /* 长方体手臂宽度 */
+            height: 0px; /* 长方体手臂高度，动态变化 */
+            background-image: url('arm.png');
+            background-size: cover;
+            background-repeat: no-repeat;
+            background-position: center;
+            transition: all 0.1s ease;
+            opacity: 0;
+            transform-origin: center bottom; /* 变换原点在底部中心 */
+            z-index: 10;
+            /* 确保手臂是长方体 */
+            border-radius: 0;
+            box-shadow: none;
+        }
+        /* 四个方位的音频元素 */
+        audio {
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="container">
+        <div class="ball" id="ball">
+            <div class="mouth" id="mouth"></div>
+        </div>
+        <!-- 独立的长方体手臂元素 -->
+        <div class="arm" id="arm"></div>
+    </div>
+    
+    <!-- 提示文字 -->
+    <div id="hint">点击1-4切换测试音频</div>
+    <div id="instruction">按 1 测试举手.WAV | 按 2 测试人类.WAV | 按 3 测试高高在上.WAV | 按 4 测试不行.WAV</div>
+    
+    <!-- 四个方位的音频 -->
+    <audio id="audio-top-left" src="举手.WAV" preload="auto"></audio>
+    <audio id="audio-top-right" src="人类.WAV" preload="auto"></audio>
+    <audio id="audio-bottom-left" src="不行.WAV" preload="auto"></audio>
+    <audio id="audio-bottom-right" src="高高在上.WAV" preload="auto"></audio>
+    
+    <script>
+        const ball = document.getElementById('ball');
+        const mouth = document.getElementById('mouth');
+        const arm = document.getElementById('arm');
+        const container = document.getElementById('container');
+        
+        // 获取四个方位的音频元素
+        const audioTopLeft = document.getElementById('audio-top-left');
+        const audioTopRight = document.getElementById('audio-top-right');
+        const audioBottomLeft = document.getElementById('audio-bottom-left');
+        const audioBottomRight = document.getElementById('audio-bottom-right');
+        
+        let isDragging = false;
+        let startX, startY;
+        let ballX, ballY;
+        let maxDistance = 150;
+        let currentAudio = null;
+        let selectedModeAudio = null; // 按下数字键后选择的固定音频
+        
+        // 获取小球初始位置
+        const updateBallPosition = () => {
+            const rect = ball.getBoundingClientRect();
+            ballX = rect.left + rect.width / 2;
+            ballY = rect.top + rect.height / 2;
+        };
+        
+        updateBallPosition();
+        
+        // 确定拖拽方位
+        const getDragDirection = (deltaX, deltaY) => {
+            // 直接根据坐标差判断象限方向，确保准确对应四个方位
+            if (deltaX < 0 && deltaY < 0) {
+                // 左上
+                return 'top-left';
+            } else if (deltaX > 0 && deltaY < 0) {
+                // 右上
+                return 'top-right';
+            } else if (deltaX < 0 && deltaY > 0) {
+                // 左下
+                return 'bottom-left';
+            } else {
+                // 右下
+                return 'bottom-right';
+            }
+        };
+        
+        // 播放对应方位的音频
+        const playDirectionAudio = (direction) => {
+            // 停止当前播放的音频
+            if (currentAudio) {
+                currentAudio.pause();
+                currentAudio.currentTime = 0;
+            }
+            
+            // 如果已选择固定模式音频，播放固定音频
+            if (selectedModeAudio) {
+                currentAudio = selectedModeAudio;
+            } else {
+                // 否则根据方向播放对应音频
+                const audioMap = {
+                    'top-left': audioTopLeft,
+                    'top-right': audioTopRight,
+                    'bottom-left': audioBottomRight,
+                    'bottom-right': audioBottomLeft
+                };
+                currentAudio = audioMap[direction];
+            }
+            
+            if (currentAudio) {
+                currentAudio.play().catch(error => {
+                    console.log('Audio playback failed:', error);
+                });
+            }
+        };
+        
+        // 嘴巴图片切换相关变量
+        let mouthSwitchInterval = null;
+        let currentMouthIndex = 0;
+        const mouthImages = ['mouth2.png', 'mouth3.png'];
+        
+        // 设置长方体手臂位置和大小（根部固定在小球边缘，只有长度变化）
+        const setArmPosition = (direction, length) => {
+            // 获取小球在容器中的位置
+            const ballRect = ball.getBoundingClientRect();
+            const containerRect = container.getBoundingClientRect();
+            const ballRadius = ballRect.width / 2;
+            
+            // 小球中心在容器中的坐标
+            const ballCenterX = ballRect.left - containerRect.left + ballRadius;
+            const ballCenterY = ballRect.top - containerRect.top + ballRadius;
+            
+            const armWidth = 80; // 长方体手臂宽度
+            const armHeight = Math.max(length, 50); // 长方体手臂高度，随拖拽变长，最小50px
+            
+            // 手臂根部位置：固定在小球边缘
+            const armStartOffset = ballRadius; // 正好贴在小球边缘
+            
+            // 计算手臂根部在容器中的固定位置
+            let rootX, rootY, rotate;
+            
+            switch (direction) {
+                case 'top-left':
+                    // 左上边缘：根部固定在小球左上
+                    rootX = ballCenterX - Math.cos(Math.PI/4) * armStartOffset;
+                    rootY = ballCenterY - Math.sin(Math.PI/4) * armStartOffset;
+                    rotate = -45;
+                    break;
+                case 'top-right':
+                    // 右上边缘：根部固定在小球右上
+                    rootX = ballCenterX + Math.cos(Math.PI/4) * armStartOffset;
+                    rootY = ballCenterY - Math.sin(Math.PI/4) * armStartOffset;
+                    rotate = 45;
+                    break;
+                case 'bottom-left':
+                    // 左下边缘：根部固定在小球左下
+                    rootX = ballCenterX - Math.cos(Math.PI/4) * armStartOffset;
+                    rootY = ballCenterY + Math.sin(Math.PI/4) * armStartOffset;
+                    rotate = -135;
+                    break;
+                case 'bottom-right':
+                    // 右下边缘：根部固定在小球右下
+                    rootX = ballCenterX + Math.cos(Math.PI/4) * armStartOffset;
+                    rootY = ballCenterY + Math.sin(Math.PI/4) * armStartOffset;
+                    rotate = 135;
+                    break;
+            }
+            
+            // 计算手臂左上角在容器中的位置（基于根部位置和旋转角度）
+            // 手臂的transform-origin是bottom center，所以需要调整位置
+            const armX = rootX - armWidth / 2;
+            const armY = rootY - armHeight;
+            
+            // 更新长方体手臂样式（根部固定，只有长度变化）
+            arm.style.left = `${armX}px`;
+            arm.style.top = `${armY}px`;
+            arm.style.width = `${armWidth}px`;
+            arm.style.height = `${armHeight}px`;
+            
+            // 右侧手臂图片左右反转
+            const isRightSide = direction === 'top-right' || direction === 'bottom-right';
+            const flipTransform = isRightSide ? ' scaleX(-1)' : '';
+            
+            arm.style.transform = `rotate(${rotate}deg)${flipTransform}`;
+            arm.style.opacity = '1';
+            arm.style.backgroundSize = 'cover';
+            arm.style.backgroundRepeat = 'no-repeat';
+            arm.style.zIndex = '10'; // 确保手臂在小球上方
+            arm.style.transformOrigin = 'bottom center'; // 确保旋转中心在根部
+        };
+        
+        // 随机切换嘴巴图片的函数
+        const switchMouthImage = () => {
+            if (!isDragging) return;
+            
+            // 切换到下一张图片
+            currentMouthIndex = (currentMouthIndex + 1) % mouthImages.length;
+            mouth.style.backgroundImage = `url('${mouthImages[currentMouthIndex]}')`;
+            
+            // 随机生成下一次切换的时间（0.2-0.4秒）
+            const nextSwitchTime = 200 + Math.random() * 200; // 0.2-0.4秒
+            mouthSwitchInterval = setTimeout(switchMouthImage, nextSwitchTime);
+        };
+        
+        // 鼠标按下事件
+        ball.addEventListener('mousedown', (e) => {
+            isDragging = true;
+            startX = e.clientX;
+            startY = e.clientY;
+            updateBallPosition();
+            
+            // 重置手臂
+            arm.style.height = '0px';
+            arm.style.opacity = '0';
+            
+            // 显示嘴巴
+            mouth.style.opacity = '1';
+            
+            // 开始随机切换嘴巴图片
+            switchMouthImage();
+        });
+        
+        // 鼠标移动事件
+        container.addEventListener('mousemove', (e) => {
+            if (!isDragging) return;
+            
+            const currentX = e.clientX;
+            const currentY = e.clientY;
+            
+            // 计算拖拽距离和方向
+            const deltaX = currentX - startX;
+            const deltaY = currentY - startY;
+            const distance = Math.sqrt(deltaX * deltaX + deltaY * deltaY);
+            
+            // 计算变形程度
+            const deformation = Math.min(distance / maxDistance, 1);
+            
+            // 确定拖拽方位
+            const direction = getDragDirection(deltaX, deltaY);
+            
+            // 播放对应方位的音频（只在第一次拖拽时播放）
+            if (!arm.style.opacity || arm.style.opacity === '0') {
+                playDirectionAudio(direction);
+            }
+            
+            // 生成随机的、更突出的形变数值
+            const baseRadius = 150; // 按比例缩小到以前的一半
+            const randomFactor = 0.7 + Math.random() * 0.6;
+            const maxDeformation = 150; // 按比例缩小到以前的一半
+            const radiusChange = deformation * maxDeformation * randomFactor;
+            
+            // 初始化四个角的半径
+            let tl = baseRadius;
+            let tr = baseRadius;
+            let br = baseRadius;
+            let bl = baseRadius;
+            
+            // 根据拖拽角落设置对应角的形变
+            switch (direction) {
+                case 'top-left':
+                    tl = baseRadius - radiusChange;
+                    break;
+                case 'top-right':
+                    tr = baseRadius - radiusChange;
+                    break;
+                case 'bottom-right':
+                    br = baseRadius - radiusChange;
+                    break;
+                case 'bottom-left':
+                    bl = baseRadius - radiusChange;
+                    break;
+            }
+            
+            // 允许极端形变
+            tl = Math.max(tl, 0);
+            tr = Math.max(tr, 0);
+            br = Math.max(br, 0);
+            bl = Math.max(bl, 0);
+            
+            // 更新小球形变
+            ball.style.borderRadius = `${tl}px ${tr}px ${br}px ${bl}px`;
+            
+            // 计算嘴巴大小（缩小后的大小）
+            const mouthSize = 60 + deformation * 45;
+            const mouthHeight = 30 + deformation * 22;
+            
+            // 更新嘴巴样式
+            mouth.style.width = `${mouthSize}px`;
+            mouth.style.height = `${mouthHeight}px`;
+            mouth.style.borderRadius = '50%';
+            
+            // 设置手臂长度（随着拖拽距离变长）
+            const armLength = deformation * 300; // 最大300px长度
+            setArmPosition(direction, armLength);
+        });
+        
+        // 鼠标释放事件
+        document.addEventListener('mouseup', () => {
+            if (isDragging) {
+                isDragging = false;
+                
+                // 停止音频
+                if (currentAudio) {
+                    currentAudio.pause();
+                    currentAudio.currentTime = 0;
+                    currentAudio = null;
+                }
+                
+                // 恢复嘴巴初始状态并隐藏
+                mouth.style.width = '60px';
+                mouth.style.height = '30px';
+                mouth.style.borderRadius = '50%';
+                mouth.style.opacity = '0'; // 隐藏嘴巴
+                
+                // 清除嘴巴图片切换定时器
+                if (mouthSwitchInterval) {
+                    clearTimeout(mouthSwitchInterval);
+                    mouthSwitchInterval = null;
+                }
+                
+                // 隐藏手臂
+                arm.style.opacity = '0';
+                arm.style.height = '0px';
+                
+                // 创建旋转式不倒翁动画
+                let rotationCount = 0;
+                const maxRotation = 6;
+                const initialRotation = 15;
+                
+                const rotationAnimation = () => {
+                    if (rotationCount < maxRotation) {
+                        const rotation = initialRotation * (1 - rotationCount / maxRotation);
+                        const direction = rotationCount % 2 === 0 ? 1 : -1;
+                        const rotationAngle = rotation * direction;
+                        
+                        ball.style.transform = `translate(-50%, -50%) rotate(${rotationAngle}deg)`;
+                        rotationCount++;
+                        
+                        setTimeout(rotationAnimation, 100);
+                    } else {
+                        ball.style.transform = 'translate(-50%, -50%)';
+                        ball.style.borderRadius = '50%';
+                    }
+                };
+                
+                rotationAnimation();
+            }
+        });
+
+        // 键盘测试音频
+        const hintElement = document.getElementById('hint');
+        
+        document.addEventListener('keydown', (e) => {
+            switch(e.key) {
+                case '1':
+                    hintElement.textContent = '举手 - 固定模式';
+                    selectedModeAudio = audioTopLeft;
+                    break;
+                case '2':
+                    hintElement.textContent = '人类 - 固定模式';
+                    selectedModeAudio = audioTopRight;
+                    break;
+                case '3':
+                    hintElement.textContent = '高高在上 - 固定模式';
+                    selectedModeAudio = audioBottomRight;
+                    break;
+                case '4':
+                    hintElement.textContent = '不行 - 固定模式';
+                    selectedModeAudio = audioBottomLeft;
+                    break;
+                default:
+                    return;
+            }
+            
+            // 播放选中的音频
+            if (selectedModeAudio) {
+                if (currentAudio) {
+                    currentAudio.pause();
+                    currentAudio.currentTime = 0;
+                }
+                currentAudio = selectedModeAudio;
+                currentAudio.play().catch(error => {
+                    console.log('Audio playback failed:', error);
+                });
+            }
+        });
+    </script>
+</body>
+</html>
